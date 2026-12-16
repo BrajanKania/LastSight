@@ -8,16 +8,11 @@
 
 namespace ls::serialization {
 
-  class PrefabSerializer {
-  public:
-    explicit PrefabSerializer(serialization::SerializationContext ctx)
-        : ctx_{ ctx } {}
-
-    bool loadPrefab(const std::filesystem::path& path, ecs::Registry& registry, ecs::EntityId targetEntity) const;
-    bool savePrefab(const std::filesystem::path& path, ecs::Registry& registry, ecs::EntityId sourceEntity) const;
-
-  private:
-    serialization::SerializationContext ctx_{};
-  };
+  bool loadPrefab(
+      const std::filesystem::path& path, ecs::Registry& registry, ecs::EntityId targetEntity, SerializationContext ctx
+  );
+  bool savePrefab(
+      const std::filesystem::path& path, ecs::Registry& registry, ecs::EntityId sourceEntity, SerializationContext ctx
+  );
 
 }  // namespace ls::serialization

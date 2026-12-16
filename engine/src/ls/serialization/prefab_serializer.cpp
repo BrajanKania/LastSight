@@ -18,17 +18,18 @@
 
 namespace ls::serialization {
 
-  bool PrefabSerializer::loadPrefab(
-      const std::filesystem::path& path, ecs::Registry& registry, ecs::EntityId targetEntity
-  ) const {
-    assert(ctx_.prefabManager != nullptr && "[PrefabSerializer] Requires a valid PrefabManager!");
-    assert(ctx_.materialManager != nullptr && "[PrefabSerializer] Requires a valid MaterialManager!");
+  bool loadPrefab(
+      const std::filesystem::path& path, ecs::Registry& registry, ecs::EntityId targetEntity, SerializationContext ctx
+  ) {
+    assert(ctx.prefabManager != nullptr && "[ls::serialization::loadPrefab] Requires a valid PrefabManager!");
+    assert(ctx.materialManager != nullptr && "[ls::serialization::loadPrefab] Requires a valid MaterialManager!");
 
     std::ifstream file(path);
     if (!file.is_open()) {
-      if (ctx_.console) {
-        ctx_.console->log(
-            std::format("[PrefabSerializer] Failed to open prefab file: {}", path.string()), debug::LogLevel::Error
+      if (ctx.console) {
+        ctx.console->log(
+            std::format("[ls::serialization::loadPrefab] Failed to open prefab file: {}", path.generic_string()),
+            debug::LogLevel::Error
         );
       }
       return false;
@@ -38,19 +39,23 @@ namespace ls::serialization {
     try {
       file >> prefabJson;
     } catch (const nlohmann::json::parse_error& e) {
-      if (ctx_.console) {
-        ctx_.console->log(
-            std::format("Failed to parse file: {}. Error: {}", path.string(), e.what()), debug::LogLevel::Error
+      if (ctx.console) {
+        ctx.console->log(
+            std::format(
+                "[ls::serialization::loadPrefab] Failed to parse file: {}. Error: {}", path.generic_string(), e.what()
+            ),
+            debug::LogLevel::Error
         );
       }
       return false;
     }
 
     if (!prefabJson.contains("components") || !prefabJson["components"].is_object()) {
-      if (ctx_.console) {
-        ctx_.console->log(
+      if (ctx.console) {
+        ctx.console->log(
             std::format(
-                "[PrefabSerializer] Incorrect prefab format, lacking \"components\" object, file: {}", path.string()
+                "[ls::serialization::loadPrefab] Incorrect prefab format, lacking \"components\" object, file: {}",
+                path.generic_string()
             ),
             debug::LogLevel::Error
         );
@@ -71,9 +76,13 @@ namespace ls::serialization {
       }
 
       if (!componentType) {
-        if (ctx_.console) {
-          ctx_.console->log(
-              std::format("[PrefabSerializer] Invalid component type: {}, file: {}\n", componentName, path.string()),
+        if (ctx.console) {
+          ctx.console->log(
+              std::format(
+                  "[ls::serialization::loadPrefab] Invalid component type: {}, file: {}\n",
+                  componentName,
+                  path.generic_string()
+              ),
               debug::LogLevel::Error
           );
         }
@@ -85,7 +94,7 @@ namespace ls::serialization {
         componentInstance = componentType.construct();
       } else {
         componentInstance = serialization_system::deserializeReflected(
-            componentType, componentJson, serialization::SerializationContext{ ctx_ }
+            componentType, componentJson, serialization::SerializationContext{ ctx }
         );
         if (!componentInstance) {
           componentInstance = componentType.construct();
@@ -93,10 +102,12 @@ namespace ls::serialization {
       }
 
       if (!componentInstance) {
-        if (ctx_.console) {
-          ctx_.console->log(
+        if (ctx.console) {
+          ctx.console->log(
               std::format(
-                  "[PrefabSerializer] Failed to create component: {}, file: {}\n", componentName, path.string()
+                  "[ls::serialization::loadPrefab] Failed to create component: {}, file: {}\n",
+                  componentName,
+                  path.string()
               ),
               debug::LogLevel::Error
           );
@@ -108,10 +119,10 @@ namespace ls::serialization {
       if (set) {
         set->emplaceMeta(targetEntity, componentInstance);
       } else {
-        if (ctx_.console) {
-          ctx_.console->log(
+        if (ctx.console) {
+          ctx.console->log(
               std::format(
-                  "[PrefabSerializer] Failed to get SparseSet for component: {}, file: {}\n",
+                  "[ls::serialization::loadPrefab] Failed to get SparseSet for component: {}, file: {}\n",
                   componentName,
                   path.string()
               ),
@@ -124,10 +135,10 @@ namespace ls::serialization {
     return true;
   }
 
-  bool PrefabSerializer::savePrefab(
-      const std::filesystem::path& path, ecs::Registry& registry, ecs::EntityId sourceEntity
-  ) const {
-    assert(ctx_.materialManager != nullptr && "[PrefabSerializer] Requires a valid MaterialManager!");
+  bool savePrefab(
+      const std::filesystem::path& path, ecs::Registry& registry, ecs::EntityId sourceEntity, SerializationContext ctx
+  ) {
+    assert(ctx.materialManager != nullptr && "[ls::serialization::savePrefab] Requires a valid MaterialManager!");
 
     nlohmann::json entityJson;
     nlohmann::json componentsJson = nlohmann::json::object();
@@ -149,7 +160,7 @@ namespace ls::serialization {
       const char* componentName{ type.name() ? type.name() : "Unknown component" };
 
       componentsJson[componentName] =
-          serialization_system::serializeReflected(componentAny, serialization::SerializationContext{ ctx_ });
+          serialization_system::serializeReflected(componentAny, serialization::SerializationContext{ ctx });
     }
 
     entityJson["components"] = componentsJson;
@@ -161,9 +172,10 @@ namespace ls::serialization {
     std::ofstream file{ path };
 
     if (!file.is_open()) {
-      if (ctx_.console) {
-        ctx_.console->log(
-            std::format("[PrefabSerializer] Failed to open prefab file: {}", path.string()), debug::LogLevel::Error
+      if (ctx.console) {
+        ctx.console->log(
+            std::format("[ls::serialization::savePrefab] Failed to open prefab file: {}", path.string()),
+            debug::LogLevel::Error
         );
       }
       return false;

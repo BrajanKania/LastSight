@@ -14,29 +14,26 @@ namespace ls::asset {
     AssetManager(AssetContext ctx)
         : ctx_{ ctx } {}
 
-    bool loadAsset(const std::filesystem::path& path);
-    bool loadAssetAsEngineAsset(const std::filesystem::path& path);
-
+    DynamicAssetHandle loadAsset(const std::filesystem::path& path);
     bool loadFromDirectory(const std::filesystem::path& path, bool recursive = true);
-    bool loadFromDirectoryAsEngineAsset(const std::filesystem::path& path, bool recursive = true);
 
-    bool hasMetadata(const std::filesystem::path& path, bool isEngineAsset) const;
+    bool hasMetadata(const std::filesystem::path& path) const;
 
-    AssetMetadata loadMetadata(const std::filesystem::path& path, bool isEngineAsset);
+    AssetMetadata loadMetadata(const std::filesystem::path& path);
 
     void saveMetadata(const AssetMetadata& metadata);
     void saveAllMetadata();
 
     bool createFile(const std::filesystem::path& path);
     bool createDirectories(const std::filesystem::path& path);
-    bool createAsset(const std::filesystem::path& path, const std::string& name, asset::AssetType type);
+    DynamicAssetHandle createAsset(const std::filesystem::path& path, const std::string& name, asset::AssetType type);
 
     bool removeAsset(DynamicAssetHandle handle);
     bool removePath(const std::filesystem::path& path);
 
     bool movePath(const std::filesystem::path& oldPath, const std::filesystem::path& newPath);
 
-    bool convertAssetType(const std::filesystem::path& path, const AssetType newType);
+    DynamicAssetHandle convertAssetType(const std::filesystem::path& path, const AssetType newType);
 
     template <AssetType Type>
     AssetMetadata* getAssetMetadata(AssetHandle<Type> handle) {
@@ -58,17 +55,14 @@ namespace ls::asset {
       return registry_.getAssetMetadataOfType(type);
     }
 
-    DynamicAssetHandle findAssetHandleByPath(const std::filesystem::path& path);
+    DynamicAssetHandle findAssetHandleByPath(const std::filesystem::path& path) const;
+    DynamicAssetHandle findAssetHandleByPathAnyType(const std::filesystem::path& path) const;
 
   private:
-    bool loadAssetImpl(const std::filesystem::path& path, bool isEngineAsset);
-    bool loadFromDirectoryImpl(const std::filesystem::path& path, bool recursive, bool isEngineDir);
-
     bool moveFilePath(const std::filesystem::path& absOldPath, const std::filesystem::path& absNewPath);
     bool moveMetadataPath(const std::filesystem::path& absOldPath, const std::filesystem::path& absNewPath);
 
     AssetId generateAssetId() const;
-    std::filesystem::path resolveMetadataPath(const std::filesystem::path& path, bool isEngineAsset) const;
 
     AssetContext ctx_{};
     AssetRegistry registry_{};

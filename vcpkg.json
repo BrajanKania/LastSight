@@ -1,5 +1,6 @@
 {
   "name": "last-sight",
+  "builtin-baseline": "a27fdf6c6ca1f9ca36b9ccd39609eaa8824c54eb",
   "dependencies": [
     "sdl3",
     "glm",
@@ -14,5 +15,11 @@
     },
     "entt",
     "nlohmann-json"
+  ],
+  "overrides": [
+    {
+      "name": "entt",
+      "version": "3.16.0"
+    }
   ]
 }

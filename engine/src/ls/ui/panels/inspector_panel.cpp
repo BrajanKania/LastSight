@@ -16,6 +16,7 @@
 
 #include "ls/asset/asset_handle.hpp"
 #include "ls/asset/asset_manager.hpp"
+#include "ls/asset/asset_system.hpp"
 #include "ls/asset/asset_types.hpp"
 #include "ls/components/prefab_instance.hpp"
 #include "ls/core/engine_context.hpp"
@@ -23,12 +24,15 @@
 #include "ls/ecs/registry.hpp"
 #include "ls/ecs/types.hpp"
 #include "ls/events/request_add_component.hpp"
+#include "ls/events/request_compile_shader.hpp"
 #include "ls/events/request_decouple_entity_from_prefab.hpp"
 #include "ls/events/request_link_entity_to_prefab.hpp"
 #include "ls/events/request_overwrite_entity_prefab.hpp"
 #include "ls/events/request_remove_component.hpp"
 #include "ls/events/request_save_entity_as_prefab.hpp"
 #include "ls/events/request_sync_component_from_prefab.hpp"
+#include "ls/events/request_update_shader_asset.hpp"
+#include "ls/gfx/shader_manager.hpp"
 #include "ls/prefab/prefab_handle.hpp"
 #include "ls/prefab/prefab_manager.hpp"
 #include "ls/reflection/reflection_system.hpp"
@@ -38,6 +42,67 @@
 #include "ls/ui/ui_context.hpp"
 
 namespace ls::ui {
+
+  namespace {
+
+    bool renderAssetCombo(
+        const char* label,
+        ls::asset::AssetId& selectedId,
+        ls::asset::AssetType assetType,
+        const ls::asset::AssetManager& assetManager
+    ) {
+      bool valueChanged{ false };
+
+      const auto* selectedMetadata{ assetManager.getAssetMetadata(asset::DynamicAssetHandle(selectedId, assetType)) };
+      const std::string previewText{ selectedMetadata ? ls::asset_system::baseFilename(selectedMetadata->path)
+                                                      : "None" };
+
+      if (ImGui::BeginCombo(label, previewText.c_str())) {
+        const bool isNoneSelected{ selectedId == ls::asset::kNullAsset };
+        if (ImGui::Selectable("None", isNoneSelected)) {
+          if (!isNoneSelected) {
+            selectedId = ls::asset::kNullAsset;
+            valueChanged = true;
+          }
+        }
+        if (isNoneSelected) {
+          ImGui::SetItemDefaultFocus();
+        }
+
+        ImGui::Separator();
+
+        int assetIdx{ 0 };
+        for (const auto& assetMetadata : assetManager.getAssetMetadataOfType(assetType)) {
+          ImGui::PushID(assetIdx++);
+
+          const std::string displayName{ ls::asset_system::baseFilename(assetMetadata.path) };
+          const bool isSelected{ selectedId == assetMetadata.id };
+
+          if (ImGui::Selectable(displayName.c_str(), isSelected)) {
+            if (!isSelected) {
+              selectedId = assetMetadata.id;
+              valueChanged = true;
+            }
+          }
+
+          if (ImGui::IsItemHovered()) {
+            ImGui::SetTooltip("%s", assetMetadata.path.generic_string().c_str());
+          }
+
+          if (isSelected) {
+            ImGui::SetItemDefaultFocus();
+          }
+
+          ImGui::PopID();
+        }
+
+        ImGui::EndCombo();
+      }
+
+      return valueChanged;
+    }
+
+  }  // namespace
 
   void InspectorPanel::render(const UIContext& ctx) {
     assert(ctx.selectionCtx != nullptr && "[InspectorPanel] Requires a valid SelectionContext!");
@@ -189,50 +254,36 @@ namespace ls::ui {
         "[ui::InspectorPanel::renderEntityInspector] No selected a valid entity."
     );
 
-    {  // Filter
-      ImGui::SetNextItemWidth(-1.f);
-      ImGui::InputTextWithHint("##InputFilterBuffer", "Search components...", filterBuffer_, sizeof(filterBuffer_));
-      ImGui::Separator();
-    }
+    renderFilterBar("Search components...");
 
-    {  // Inspector
-      lowerFilterBuffer_ = filterBuffer_;
-      std::transform(
-          lowerFilterBuffer_.begin(), lowerFilterBuffer_.end(), lowerFilterBuffer_.begin(), [](unsigned char ch) {
-            return std::tolower(ch);
-          }
-      );
+    ImGui::BeginChild("InspectorRegion");
 
-      ImGui::BeginChild("InspectorRegion");
+    if (ctx.sceneCtx.registry->isValidEntity(ctx.selectionCtx->selectedEntity)) {
+      inspectEntity(ctx, ctx.selectionCtx->selectedEntity);
 
-      if (ctx.sceneCtx.registry->isValidEntity(ctx.selectionCtx->selectedEntity)) {
-        inspectEntity(ctx, ctx.selectionCtx->selectedEntity);
-
-        if (ImGui::BeginPopupContextWindow(
-                "InspectorBlankContext", ImGuiPopupFlags_MouseButtonRight | ImGuiPopupFlags_NoOpenOverItems
-            )) {
-          if (ImGui::MenuItem("Add Component")) {
-            shouldOpenAddModal_ = true;
-          }
-          ImGui::EndPopup();
+      if (ImGui::BeginPopupContextWindow(
+              "InspectorBlankContext", ImGuiPopupFlags_MouseButtonRight | ImGuiPopupFlags_NoOpenOverItems
+          )) {
+        if (ImGui::MenuItem("Add Component")) {
+          shouldOpenAddModal_ = true;
         }
-      } else {
-        ImGui::Text("Select an entity from the list");
+        ImGui::EndPopup();
       }
-
-      ImGui::EndChild();
+    } else {
+      ImGui::Text("Select an entity from the list");
     }
+
+    ImGui::EndChild();
   }
 
   void InspectorPanel::renderAssetInspector(const UIContext& ctx) {
-    {  // Filter
-      ImGui::SetNextItemWidth(-1.f);
-      ImGui::InputTextWithHint("##InputFilterBuffer", "Search components...", filterBuffer_, sizeof(filterBuffer_));
-      ImGui::Separator();
-    }
-  }
+    renderFilterBar("Search properties...");
 
-  void InspectorPanel::inspectAsset(const UIContext& ctx) {}
+    if (!ctx.selectionCtx->isSelectedAsset())
+      return;
+
+    inspectAsset(ctx);
+  }
 
   void InspectorPanel::inspectEntity(const UIContext& ctx, const ecs::EntityId entity) {
     for (auto [typeId, type] : entt::resolve()) {
@@ -274,55 +325,125 @@ namespace ls::ui {
 
       if (isHeaderOpen) {
         ImGui::PushID(static_cast<int>(typeId));
-
-        ImGuiTableFlags tableFlags{ ImGuiTableFlags_Resizable | ImGuiTableFlags_BordersInnerV |
-                                    ImGuiTableFlags_SizingStretchProp };
-
-        if (ImGui::BeginTable("ComponentTable", 2, tableFlags)) {
-          ImGui::TableSetupColumn("Label", ImGuiTableColumnFlags_WidthStretch, 0.35f);
-          ImGui::TableSetupColumn("Value", ImGuiTableColumnFlags_WidthStretch, 0.65f);
-
-          for (auto [dataId, data] : type.data()) {
-            const ls::reflection_system::PropertyInfo* propInfo{ data.custom() };
-            const reflection_system::EnumInfo* enumInfo{ data.custom() };
-
-            if (!filterProperty(propInfo))
-              continue;
-
-            ImGui::PushID(static_cast<int>(dataId));
-
-            ImGui::TableNextRow();
-
-            ImGui::TableNextColumn();
-
-            const char* label{ nullptr };
-            if (propInfo && propInfo->displayName) {
-              label = propInfo->displayName;
-            } else if (enumInfo && enumInfo->displayName) {
-              label = enumInfo->displayName;
-            } else {
-              label = data.name() ? data.name() : "Unnamed";
-            }
-
-            ImGui::TextUnformatted(label);
-
-            ImGui::TableNextColumn();
-            ImGui::SetNextItemWidth(-1.0f);
-
-            inspectComponentProperty(ctx.engineCtx, anyComponent, data);
-
-            ImGui::PopID();
-          }
-
-          ImGui::EndTable();
-        }
-
+        inspectObject(ctx.engineCtx, anyComponent, false);
         ImGui::PopID();
       }
     }
   }
 
-  bool InspectorPanel::inspectComponentProperty(const EngineContext& ctx, entt::meta_any& owner, entt::meta_data data) {
+  void InspectorPanel::inspectAsset(const UIContext& ctx) {
+    const auto selectedAssetHandle{ ctx.selectionCtx->selectedAssetHandle };
+
+    if (selectedAssetHandle.getType() == asset::AssetType::Shader) {
+      const auto selectedShaderHandle{ selectedAssetHandle.as<asset::AssetType::Shader>() };
+      const auto currentAssetData{ ctx.engineCtx.shaderManager->getShaderAssetData(selectedShaderHandle) };
+      if (currentAssetData.has_value()) {
+        gfx::ShaderAssetData editableData{ currentAssetData.value() };
+        entt::meta_any editableDataAny{ entt::forward_as_meta(editableData) };
+        if (inspectObject(ctx.engineCtx, editableDataAny, true)) {
+          ctx.engineCtx.eventQueue->publish(
+              event::RequestUpdateShaderAsset{
+                  .handle = selectedShaderHandle,
+                  .data = editableData,
+              }
+          );
+        }
+
+        ImGui::Separator();
+
+        if (ImGui::Button("Compile##CompileShader")) {
+          ctx.engineCtx.eventQueue->publish(
+              event::RequestCompileShader{
+                  .handle = selectedShaderHandle,
+              }
+          );
+        }
+
+        const auto compileState{ ctx.engineCtx.shaderManager->getCompileState(selectedShaderHandle) };
+        if (compileState.has_value()) {
+          entt::meta_any compileStateAny{ entt::forward_as_meta(compileState.value()) };
+
+          for (const auto [id, data] : compileStateAny.type().data()) {
+            if (data.get({}) == compileStateAny) {
+              const reflection_system::PropertyInfo* propInfo{ data.custom() };
+              const char* label{ (propInfo && propInfo->displayName) ? propInfo->displayName
+                                                                     : (data.name() ? data.name() : "Unnamed") };
+
+              ImGui::SameLine();
+              ImGui::AlignTextToFramePadding();
+              ImGui::TextDisabled("Status:");
+              ImGui::SameLine();
+              ImGui::Text("%s", label);
+              break;
+            }
+          }
+        }
+
+        const std::string& compileInfo{ ctx.engineCtx.shaderManager->getCompileInfo(selectedShaderHandle) };
+        if (!compileInfo.empty()) {
+          ImGui::Spacing();
+          ImGui::PushStyleVar(ImGuiStyleVar_FrameBorderSize, 1.0f);
+          ImGui::PushStyleColor(ImGuiCol_Border, ImVec4(0.85f, 0.25f, 0.25f, 0.85f));
+
+          ImGui::InputTextMultiline(
+              "##ShaderCompileLog",
+              const_cast<char*>(compileInfo.c_str()),
+              compileInfo.size() + 1,
+              ImVec2(-FLT_MIN, 160.0f),
+              ImGuiInputTextFlags_ReadOnly
+          );
+
+          ImGui::PopStyleColor();
+          ImGui::PopStyleVar();
+        }
+      }
+    }
+  }
+
+  bool InspectorPanel::inspectObject(const EngineContext& ctx, entt::meta_any& owner, bool filterByName) {
+    bool anyChanged{ false };
+
+    ImGuiTableFlags tableFlags{ ImGuiTableFlags_Resizable | ImGuiTableFlags_BordersInnerV |
+                                ImGuiTableFlags_SizingStretchProp };
+
+    if (ImGui::BeginTable("PropertiesTable", 2, tableFlags)) {
+      ImGui::TableSetupColumn("Label", ImGuiTableColumnFlags_WidthStretch, 0.35f);
+      ImGui::TableSetupColumn("Value", ImGuiTableColumnFlags_WidthStretch, 0.65f);
+
+      for (auto&& [id, data] : owner.type().data()) {
+        const reflection_system::PropertyInfo* propInfo{ data.custom() };
+
+        if (!filterProperty(propInfo))
+          continue;
+
+        const char* label{ (propInfo && propInfo->displayName) ? propInfo->displayName
+                                                               : (data.name() ? data.name() : "Unnamed") };
+
+        if (filterByName && !filterProperty(label))
+          continue;
+
+        ImGui::PushID(static_cast<int>(id));
+        ImGui::TableNextRow();
+
+        ImGui::TableNextColumn();
+        ImGui::TextUnformatted(label);
+
+        ImGui::TableNextColumn();
+        ImGui::SetNextItemWidth(-1.f);
+        if (inspectProperty(ctx, owner, data)) {
+          anyChanged = true;
+        }
+
+        ImGui::PopID();
+      }
+
+      ImGui::EndTable();
+    }
+
+    return anyChanged;
+  }
+
+  bool InspectorPanel::inspectProperty(const EngineContext& ctx, entt::meta_any& owner, entt::meta_data data) {
     const ls::reflection_system::PropertyInfo* propertyInfo{ data.custom() };
     const bool isReadOnly{ propertyInfo ? propertyInfo->readOnly : false };
     const bool isColor{ propertyInfo ? propertyInfo->color : false };
@@ -350,30 +471,34 @@ namespace ls::ui {
     auto valueType{ value.type() };
 
     if (valueType == entt::resolve<asset::TextureHandle>()) {
-      asset::TextureHandle handle{ value.cast<asset::TextureHandle>() };
-      const asset::AssetMetadata* selectedAssetMetadata{ ctx.assetManager->getAssetMetadata(handle) };
-      std::string selectedAssetName{ selectedAssetMetadata ? selectedAssetMetadata->path.string() : "None" };
-
-      if (ImGui::BeginCombo(hiddenLabel.c_str(), selectedAssetName.c_str())) {
-        int assetIdx{ 0 };
-        for (const auto& assetMetadata : ctx.assetManager->getAssetMetadataOfType(handle.getType())) {
-          ImGui::PushID(assetIdx++);
-
-          std::string displayName{ assetMetadata.path.string() };
-          bool isSelected{ selectedAssetName == displayName };
-
-          if (ImGui::Selectable(displayName.c_str(), isSelected)) {
-            value = asset::TextureHandle{ assetMetadata.id };
-            valueChanged = true;
-          }
-
-          if (isSelected) {
-            ImGui::SetItemDefaultFocus();
-          }
-
-          ImGui::PopID();
-        }
-        ImGui::EndCombo();
+      auto handle{ value.cast<asset::TextureHandle>() };
+      if (renderAssetCombo(hiddenLabel.c_str(), handle.id, asset::AssetType::Texture2D, *ctx.assetManager)) {
+        value = handle;
+        valueChanged = true;
+      }
+    } else if (valueType == entt::resolve<asset::ShaderSourceHandle>()) {
+      auto handle{ value.cast<asset::ShaderSourceHandle>() };
+      if (renderAssetCombo(hiddenLabel.c_str(), handle.id, asset::AssetType::ShaderSource, *ctx.assetManager)) {
+        value = handle;
+        valueChanged = true;
+      }
+    } else if (valueType == entt::resolve<asset::ShaderHandle>()) {
+      auto handle{ value.cast<asset::ShaderHandle>() };
+      if (renderAssetCombo(hiddenLabel.c_str(), handle.id, asset::AssetType::Shader, *ctx.assetManager)) {
+        value = handle;
+        valueChanged = true;
+      }
+    } else if (valueType == entt::resolve<asset::MaterialHandle>()) {
+      auto handle{ value.cast<asset::MaterialHandle>() };
+      if (renderAssetCombo(hiddenLabel.c_str(), handle.id, asset::AssetType::Shader, *ctx.assetManager)) {
+        value = handle;
+        valueChanged = true;
+      }
+    } else if (valueType == entt::resolve<asset::PrefabHandle>()) {
+      auto handle{ value.cast<asset::PrefabHandle>() };
+      if (renderAssetCombo(hiddenLabel.c_str(), handle.id, asset::AssetType::Shader, *ctx.assetManager)) {
+        value = handle;
+        valueChanged = true;
       }
     } else if (valueType == entt::resolve<renderer::MaterialHandle>()) {
       renderer::MaterialHandle handle{ value.cast<renderer::MaterialHandle>() };
@@ -517,7 +642,7 @@ namespace ls::ui {
       if (ImGui::TreeNode(hiddenLabel.c_str())) {
         for (auto [subDataId, subData] : valueType.data()) {
           ImGui::PushID(static_cast<int>(subDataId));
-          if (inspectComponentProperty(ctx, value, subData)) {
+          if (inspectProperty(ctx, value, subData)) {
             valueChanged = true;
           }
           ImGui::PopID();
@@ -900,6 +1025,19 @@ namespace ls::ui {
     }
   }
 
+  void InspectorPanel::renderFilterBar(const char* hint) {
+    ImGui::SetNextItemWidth(-1.f);
+    ImGui::InputTextWithHint("##InputFilterBuffer", hint, filterBuffer_, sizeof(filterBuffer_));
+    ImGui::Separator();
+
+    lowerFilterBuffer_ = filterBuffer_;
+    std::transform(
+        lowerFilterBuffer_.begin(), lowerFilterBuffer_.end(), lowerFilterBuffer_.begin(), [](unsigned char ch) {
+          return static_cast<char>(std::tolower(ch));
+        }
+    );
+  }
+
   bool InspectorPanel::filterComponent(const std::string& componentName) const {
     if (lowerFilterBuffer_.empty())
       return true;
@@ -923,6 +1061,18 @@ namespace ls::ui {
       return false;
 
     return true;
+  }
+
+  bool InspectorPanel::filterProperty(const std::string& propertyName) const {
+    if (lowerFilterBuffer_.empty())
+      return true;
+
+    std::string lowerName{ propertyName };
+    std::transform(lowerName.begin(), lowerName.end(), lowerName.begin(), [](unsigned char ch) {
+      return static_cast<char>(std::tolower(ch));
+    });
+
+    return lowerName.find(lowerFilterBuffer_) != std::string::npos;
   }
 
 }  // namespace ls::ui

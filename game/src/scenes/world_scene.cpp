@@ -63,8 +63,8 @@ namespace ls {
     assert(engineCtx_.eventQueue != nullptr && "[WorldScene] requires a valid EventQueue!");
     assert(engineCtx_.materialManager != nullptr && "[WorldScene] requires a valid MaterailManager!");
 
-    serialization::SceneSerializer serializer(getSceneContext(), engineCtx_);
-    serializer.loadScene(asset_system::scene(scene::kWorld));
+    serialization::loadScene(asset_system::toAbsolutePath(scene::kWorld), getSceneContext(), engineCtx_);
+
     for (auto entity : registry_.view<component::Player>()) {
       player_ = entity;
       break;

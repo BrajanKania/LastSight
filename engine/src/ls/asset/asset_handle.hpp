@@ -48,6 +48,8 @@ namespace ls::asset {
   using DynamicAssetHandle = AssetHandle<>;
 
   using TextureHandle = AssetHandle<AssetType::Texture2D>;
+  using ShaderSourceHandle = AssetHandle<AssetType::ShaderSource>;
+  using ShaderHandle = AssetHandle<AssetType::Shader>;
   using MaterialHandle = AssetHandle<AssetType::Material>;
   using PrefabHandle = AssetHandle<AssetType::Prefab>;
   using SceneHandle = AssetHandle<AssetType::Scene>;

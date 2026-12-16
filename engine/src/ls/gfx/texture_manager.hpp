@@ -15,7 +15,6 @@ namespace ls::gfx {
   class TextureManager {
   public:
     TextureManager() {};
-
     ~TextureManager() = default;
 
     TextureManager(const TextureManager&) = delete;

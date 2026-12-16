@@ -4,7 +4,7 @@ include(FetchContent)
 FetchContent_Declare(
   glad2
   GIT_REPOSITORY https://github.com/Dav1dde/glad
-  GIT_TAG e3c14f906127dea49ead20ff4d5878294d08b7ab
+  GIT_TAG glad2
   SOURCE_SUBDIR cmake
   GIT_SHALLOW ON
 )
@@ -79,6 +79,7 @@ target_sources(Engine
     src/ls/gfx/framebuffer.cpp
     src/ls/gfx/shader.cpp
     src/ls/gfx/shader_exception.cpp
+    src/ls/gfx/shader_manager.cpp
     src/ls/gfx/texture_2d.cpp
     src/ls/gfx/texture_manager.cpp
 
@@ -111,7 +112,6 @@ target_sources(Engine
     src/ls/renderer/render_system.cpp
 
     # serialization
-    src/ls/serialization/asset_metadata_serializer.cpp
     src/ls/serialization/prefab_serializer.cpp
     src/ls/serialization/scene_serializer.cpp
     src/ls/serialization/serialization_system.cpp

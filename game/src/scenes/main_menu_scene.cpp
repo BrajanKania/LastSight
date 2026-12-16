@@ -60,8 +60,7 @@ namespace ls {
       },
     };
 
-    serialization::SceneSerializer sceneSerializer(getSceneContext(), engineCtx_);
-    sceneSerializer.loadScene(asset_system::scene(scene::kMainMenu));
+    serialization::loadScene(asset_system::toAbsolutePath(scene::kMainMenu), getSceneContext(), engineCtx_);
 
     for (auto entity : registry_.view<component::EntityName>()) {
       const auto& name{ registry_.getComponent<component::EntityName>(entity) };

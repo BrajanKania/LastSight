@@ -43,6 +43,17 @@ namespace ls::asset_system {
     return toAbsolutePath(path).lexically_relative(engineDir());
   }
 
+  inline bool isSubpath(const fs::path& path, const fs::path& baseDir) {
+    if (path.empty())
+      return false;
+
+    const fs::path rel{ toAbsolutePath(path).lexically_relative(toAbsolutePath(baseDir)) };
+    return !rel.empty() && *rel.begin() != "..";
+  }
+
+  inline bool isGamePath(const fs::path& path) { return isSubpath(path, gameDir()); }
+  inline bool isEnginePath(const fs::path& path) { return isSubpath(path, engineDir()); }
+
   inline fs::path resolveEngineMetadataPath(const fs::path& path) {
     const fs::path relativeEnginePath{ engineRelativePath(path) };
     fs::path metadataPath{ engineMetadataDir() / relativeEnginePath };
@@ -55,6 +66,16 @@ namespace ls::asset_system {
     fs::path metadataPath{ gameMetadataDir() / relativeGamePath };
     metadataPath += ".metadata.json";
     return metadataPath;
+  }
+
+  inline fs::path resolveMetadataPath(const fs::path& path) {
+    if (isEnginePath(path))
+      return resolveEngineMetadataPath(path);
+
+    if (isGamePath(path))
+      return resolveGameMetadataPath(path);
+
+    return {};
   }
 
   inline bool isTexture2DExtension(const std::string& filename) {
@@ -155,9 +176,9 @@ namespace ls::asset_system {
 
   inline fs::path engineShader(const fs::path& name) { return engineAsset(fs::path("shaders") / name); }
 
-  inline fs::path scene(const fs::path& name) {
-    return gameAssetsDir() / fs::path("scenes") / std::format("{}.json", name.string());
-  }
+  // inline fs::path scene(const fs::path& name) {
+  //   return gameAssetsDir() / fs::path("scenes") / std::format("{}.json", name.string());
+  // }
 
   inline fs::path prefab(const fs::path& name) {
     return gameAssetsDir() / fs::path("prefabs") / std::format("{}.prefab.json", name.string());

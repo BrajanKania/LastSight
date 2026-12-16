@@ -14,6 +14,7 @@ namespace ls::ui {
   class InspectorPanel : public IUIPanel {
   public:
     InspectorPanel() = default;
+
     void render(const UIContext& ctx) override;
 
   private:
@@ -23,23 +24,25 @@ namespace ls::ui {
     void renderEntityInspector(const UIContext& ctx);
     void renderAssetInspector(const UIContext& ctx);
 
-    void inspectAsset(const UIContext& ctx);
-
     void inspectEntity(const UIContext& ctx, const ecs::EntityId entity);
-    bool inspectComponentProperty(const EngineContext& ctx, entt::meta_any& owner, entt::meta_data data);
+    void inspectAsset(const UIContext& ctx);
+    bool inspectObject(const EngineContext& ctx, entt::meta_any& owner, bool filterByName);
+    bool inspectProperty(const EngineContext& ctx, entt::meta_any& owner, entt::meta_data data);
 
     void renderAddComponentModal(const UIContext& ctx);
     void renderSaveAsPrefabModal(const UIContext& ctx);
     void renderLinkToPrefabModal(const UIContext& ctx);
     void renderSyncFromPrefabModal(const UIContext& ctx);
 
+    void renderFilterBar(const char* hint);
     bool filterComponent(const std::string& componentName) const;
     bool filterProperty(const reflection_system::PropertyInfo* propInfo) const;
+    bool filterProperty(const std::string& propertyName) const;
 
     bool hideReadOnly_{ false };
     bool hideTransient_{ false };
     char filterBuffer_[256]{};
-    std::string lowerFilterBuffer_;
+    std::string lowerFilterBuffer_{};
 
     bool shouldOpenAddModal_{ false };
     char addComponentFilter_[256]{};

@@ -9,18 +9,7 @@
 
 namespace ls::serialization {
 
-  class SceneSerializer {
-  public:
-    explicit SceneSerializer(SceneContext sceneCtx, EngineContext engineCtx)
-        : sceneCtx_{ sceneCtx },
-          engineCtx_{ engineCtx } {}
-
-    bool loadScene(const std::filesystem::path& path);
-    bool saveScene(const std::filesystem::path& path);
-
-  private:
-    SceneContext sceneCtx_;
-    EngineContext engineCtx_;
-  };
+  bool loadScene(const std::filesystem::path& path, SceneContext sceneCtx, EngineContext engineCtx);
+  bool saveScene(const std::filesystem::path& path, SceneContext sceneCtx, EngineContext engineCtx);
 
 }  // namespace ls::serialization

@@ -31,6 +31,16 @@ namespace ls::serialization_system {
       return handle.id;
     }
 
+    if (any.type() == entt::resolve<asset::ShaderSourceHandle>()) {
+      auto handle{ any.cast<asset::ShaderSourceHandle>() };
+      return handle.id;
+    }
+
+    if (any.type() == entt::resolve<asset::ShaderHandle>()) {
+      auto handle{ any.cast<asset::ShaderHandle>() };
+      return handle.id;
+    }
+
     if (any.type() == entt::resolve<renderer::MaterialHandle>()) {
       auto handle{ any.cast<renderer::MaterialHandle>() };
       return ctx.materialManager->getName(handle);
@@ -64,7 +74,7 @@ namespace ls::serialization_system {
       return *str;
     }
     if (auto* path{ any.try_cast<std::filesystem::path>() }) {
-      return path->string();
+      return path->lexically_normal().generic_string();
     }
 
     if (auto* vec{ any.try_cast<glm::vec2>() }) {
@@ -126,6 +136,14 @@ namespace ls::serialization_system {
 
     if (type == entt::resolve<asset::TextureHandle>()) {
       return asset::TextureHandle{ jsonValue.is_number() ? jsonValue.get<asset::AssetId>() : asset::kNullAsset };
+    }
+
+    if (type == entt::resolve<asset::ShaderSourceHandle>()) {
+      return asset::ShaderSourceHandle{ jsonValue.is_number() ? jsonValue.get<asset::AssetId>() : asset::kNullAsset };
+    }
+
+    if (type == entt::resolve<asset::ShaderHandle>()) {
+      return asset::ShaderHandle{ jsonValue.is_number() ? jsonValue.get<asset::AssetId>() : asset::kNullAsset };
     }
 
     if (type == entt::resolve<renderer::MaterialHandle>()) {

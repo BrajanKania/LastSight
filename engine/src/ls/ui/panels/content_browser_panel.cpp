@@ -48,11 +48,29 @@ namespace ls::ui {
         );
       }
 
+      if (filename.ends_with(asset::kShaderExtension)) {
+        return ctx.textureManager->get(
+            ctx.assetManager->findAssetHandleByPath(gfx::texture_name::kShader).as<asset::AssetType::Texture2D>()
+        );
+      }
+
+      if (filename.ends_with(asset::kMaterialExtension)) {
+        return ctx.textureManager->get(
+            ctx.assetManager->findAssetHandleByPath(gfx::texture_name::kMaterial).as<asset::AssetType::Texture2D>()
+        );
+      }
+
+      if (filename.ends_with(asset::kSceneExtension)) {
+        return ctx.textureManager->get(
+            ctx.assetManager->findAssetHandleByPath(gfx::texture_name::kScene).as<asset::AssetType::Texture2D>()
+        );
+      }
+
       if (std::ranges::find(asset::kTexture2DExtensions, entry.path().extension()) !=
           asset::kTexture2DExtensions.end()) {
-        return ctx.textureManager->get(
-            ctx.assetManager->findAssetHandleByPath(entry.path()).as<asset::AssetType::Texture2D>()
-        );
+        return ctx.textureManager->get(ctx.assetManager
+                                           ->findAssetHandleByPath(asset_system::rootRelativePath(entry.path()))
+                                           .as<asset::AssetType::Texture2D>());
       }
 
       if (entry.path().extension().string().find(asset::kShaderSourceExtension) != std::string::npos) {

@@ -11,7 +11,8 @@ namespace ls {
   }
   namespace gfx {
     class TextureManager;
-  }
+    class ShaderManager;
+  }  // namespace gfx
   namespace debug {
     class Console;
     class StatusBar;
@@ -32,6 +33,7 @@ namespace ls {
     SceneManager* sceneManager{ nullptr };
     dispatch::EventQueue* eventQueue{ nullptr };
     gfx::TextureManager* textureManager{ nullptr };
+    gfx::ShaderManager* shaderManager{ nullptr };
     const EngineMode* engineMode{ nullptr };
     debug::Console* console{ nullptr };
     debug::StatusBar* statusBar{ nullptr };

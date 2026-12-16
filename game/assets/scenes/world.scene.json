@@ -54,12 +54,12 @@
           "name": "Player"
         },
         "EquippedSprite": {
-          "angleOffset": -90.0,
+          "angleOffset": -89.86200714111328,
           "layer": "Entities",
           "materialHandle": "lit_material",
           "offset": [
-            0.1199999749660492,
-            0.20999997854232788
+            0.11907809972763062,
+            0.2104608565568924
           ],
           "scale": [
             0.5,
@@ -68,11 +68,11 @@
           "textureHandle": 15825922626680308047
         },
         "FieldOfView": {
-          "darkness": 0.5999999046325684,
-          "fovAngle": 60.0,
+          "darkness": 0.5952261686325073,
+          "fovAngle": 55.22624969482422,
           "innerRadius": 1.0,
           "outerRadius": 6.0,
-          "smoothnessAngle": 40.00000762939453,
+          "smoothnessAngle": 37.1357536315918,
           "smoothnessDistance": 2.0
         },
         "Health": {
@@ -174,7 +174,7 @@
         },
         "Stamina": {
           "aimCostRate": 10.0,
-          "current": 100.0,
+          "current": 90.16998291015625,
           "isExhausted": false,
           "max": 100.0,
           "recoveryThresholdRatio": 0.20000000298023224,
@@ -183,17 +183,17 @@
         },
         "Transform": {
           "position": [
-            -1.0228657722473145,
-            0.02957422472536564
+            0.605484127998352,
+            -0.11952436715364456
           ],
-          "rotation": -0.8716727495193481,
+          "rotation": -143.65545654296875,
           "scale": [
             0.5,
             0.5
           ]
         },
         "Velocity": {
-          "angular": 0.0,
+          "angular": 0.4039090871810913,
           "linear": [
             0.0,
             0.0
@@ -256,24 +256,24 @@
       "components": {
         "Camera": {
           "orthographicSize": 6.0,
-          "zoom": 1.0000029802322388
+          "zoom": 1.081364631652832
         },
         "CameraShake": {
           "damping": 20.0,
           "maxSpringOffset": 0.4000000059604645,
           "maxTraumaOffset": 0.3499999940395355,
           "offset": [
-            -1.401298464324817e-45,
-            1.401298464324817e-45
+            2.4764406134636374e-06,
+            1.7155456362161203e-06
           ],
           "stiffness": 180.0,
-          "timeAccumulator": 26.27198600769043,
+          "timeAccumulator": 31.335981369018555,
           "trauma": 0.0,
           "traumaDecay": 1.0,
           "traumaFrequency": 8.0,
           "velocity": [
-            1.1210387714598537e-44,
-            -1.401298464324817e-44
+            -1.3998278518556617e-05,
+            -9.913111171044875e-06
           ]
         },
         "EntityName": {
@@ -281,8 +281,8 @@
         },
         "Transform": {
           "position": [
-            -1.0228655338287354,
-            0.02957422100007534
+            0.6205872893333435,
+            -0.10524959117174149
           ],
           "rotation": 0.0,
           "scale": [
@@ -383,8 +383,8 @@
         },
         "Transform": {
           "position": [
-            0.9852219223976135,
-            1.0415815114974976
+            0.9416489601135254,
+            1.053126573562622
           ],
           "rotation": 0.0,
           "scale": [
@@ -433,8 +433,8 @@
         },
         "Transform": {
           "position": [
-            -1.112627625465393,
-            -1.214476466178894
+            -1.1569534540176392,
+            -1.2227568626403809
           ],
           "rotation": 0.0,
           "scale": [

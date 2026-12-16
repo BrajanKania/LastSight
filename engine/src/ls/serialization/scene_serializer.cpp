@@ -13,17 +13,18 @@
 
 namespace ls::serialization {
 
-  bool SceneSerializer::loadScene(const std::filesystem::path& path) {
-    assert(sceneCtx_.registry != nullptr && "[SceneSerializer] Requires a valid Registry!");
-    assert(engineCtx_.textureManager != nullptr && "[SceneSerializer] Requires a valid TextureManager!");
-    assert(engineCtx_.prefabManager != nullptr && "[SceneSerializer] Requires a valid PrefabManager!");
-    assert(engineCtx_.materialManager != nullptr && "[SceneSerializer] Requires a valid MaterialManager!");
+  bool loadScene(const std::filesystem::path& path, SceneContext sceneCtx, EngineContext engineCtx) {
+    assert(sceneCtx.registry != nullptr && "[ls::serialization::loadScene] Requires a valid Registry!");
+    assert(engineCtx.textureManager != nullptr && "[ls::serialization::loadScene] Requires a valid TextureManager!");
+    assert(engineCtx.prefabManager != nullptr && "[ls::serialization::loadScene] Requires a valid PrefabManager!");
+    assert(engineCtx.materialManager != nullptr && "[ls::serialization::loadScene] Requires a valid MaterialManager!");
 
     std::ifstream file(path);
     if (!file.is_open()) {
-      if (engineCtx_.console) {
-        engineCtx_.console->log(
-            std::format("[SceneSerializer] Failed to open scene file: {}", path.string()), debug::LogLevel::Error
+      if (engineCtx.console) {
+        engineCtx.console->log(
+            std::format("[ls::serialization::loadScene] Failed to open scene file: {}", path.generic_string()),
+            debug::LogLevel::Error
         );
       }
       return false;
@@ -33,20 +34,10 @@ namespace ls::serialization {
     try {
       file >> sceneJson;
     } catch (const nlohmann::json::parse_error& e) {
-      if (engineCtx_.console) {
-        engineCtx_.console->log(
-            std::format("[SceneSerializer]  Failed to parse file: {}. Error: {}\n", path.string(), e.what()),
-            debug::LogLevel::Error
-        );
-      }
-      return false;
-    }
-
-    if (!sceneJson.contains("entities") || !sceneJson["entities"].is_array()) {
-      if (engineCtx_.console) {
-        engineCtx_.console->log(
+      if (engineCtx.console) {
+        engineCtx.console->log(
             std::format(
-                "[SceneSerializer] Incorrect scene format, lacking \"entities\" array, file: {}\n", path.string()
+                "[ls::serialization::loadScene]  Failed to parse file: {}. Error: {}\n", path.generic_string(), e.what()
             ),
             debug::LogLevel::Error
         );
@@ -54,21 +45,34 @@ namespace ls::serialization {
       return false;
     }
 
-    sceneCtx_.registry->clear();
+    if (!sceneJson.contains("entities") || !sceneJson["entities"].is_array()) {
+      if (engineCtx.console) {
+        engineCtx.console->log(
+            std::format(
+                "[ls::serialization::loadScene] Incorrect scene format, lacking \"entities\" array, file: {}\n",
+                path.string()
+            ),
+            debug::LogLevel::Error
+        );
+      }
+      return false;
+    }
+
+    sceneCtx.registry->clear();
 
     for (const auto& entityJson : sceneJson["entities"]) {
-      auto entity{ sceneCtx_.registry->createEntity() };
+      auto entity{ sceneCtx.registry->createEntity() };
 
       if (entityJson.contains("name") && entityJson["name"].is_string()) {
         std::string entityName = entityJson["name"].get<std::string>();
-        sceneCtx_.registry->addComponent(entity, component::EntityName{ .name = entityName });
+        sceneCtx.registry->addComponent(entity, component::EntityName{ .name = entityName });
       }
 
       if (!entityJson.contains("components") || !entityJson["components"].is_object())
         continue;
 
       for (const auto& [componentName, componentJson] : entityJson["components"].items()) {
-        if (componentName == "EntityName" && sceneCtx_.registry->hasComponent<component::EntityName>(entity)) {
+        if (componentName == "EntityName" && sceneCtx.registry->hasComponent<component::EntityName>(entity)) {
           continue;
         }
 
@@ -84,9 +88,13 @@ namespace ls::serialization {
         }
 
         if (!componentType) {
-          if (engineCtx_.console) {
-            engineCtx_.console->log(
-                std::format("[SceneSerializer] Invalid component type: {}, file: {}\n", componentName, path.string()),
+          if (engineCtx.console) {
+            engineCtx.console->log(
+                std::format(
+                    "[ls::serialization::loadScene] Invalid component type: {}, file: {}\n",
+                    componentName,
+                    path.string()
+                ),
                 debug::LogLevel::Error
             );
           }
@@ -98,7 +106,7 @@ namespace ls::serialization {
           componentInstance = componentType.construct();
         } else {
           componentInstance = serialization_system::deserializeReflected(
-              componentType, componentJson, serialization::SerializationContext{ engineCtx_ }
+              componentType, componentJson, serialization::SerializationContext{ engineCtx }
           );
           if (!componentInstance) {
             componentInstance = componentType.construct();
@@ -106,10 +114,12 @@ namespace ls::serialization {
         }
 
         if (!componentInstance) {
-          if (engineCtx_.console) {
-            engineCtx_.console->log(
+          if (engineCtx.console) {
+            engineCtx.console->log(
                 std::format(
-                    "[SceneSerializer] Failed to create component: {}, file: {}\n", componentName, path.string()
+                    "[ls::serialization::loadScene] Failed to create component: {}, file: {}\n",
+                    componentName,
+                    path.string()
                 ),
                 debug::LogLevel::Error
             );
@@ -117,14 +127,14 @@ namespace ls::serialization {
           continue;
         }
 
-        auto* set{ sceneCtx_.registry->getISparseSetByTypeId(componentType.id()) };
+        auto* set{ sceneCtx.registry->getISparseSetByTypeId(componentType.id()) };
         if (set) {
           set->emplaceMeta(entity, componentInstance);
         } else {
-          if (engineCtx_.console) {
-            engineCtx_.console->log(
+          if (engineCtx.console) {
+            engineCtx.console->log(
                 std::format(
-                    "[SceneSerializer] Failed to get SparseSet for component: {}, file: {}\n",
+                    "[ls::serialization::loadScene] Failed to get SparseSet for component: {}, file: {}\n",
                     componentName,
                     path.string()
                 ),
@@ -138,24 +148,24 @@ namespace ls::serialization {
     return true;
   }
 
-  bool SceneSerializer::saveScene(const std::filesystem::path& path) {
-    assert(sceneCtx_.registry != nullptr && "[SceneSerializer] requires a valid Registry!");
-    assert(engineCtx_.textureManager != nullptr && "[SceneSerializer] requires a valid TextureManager!");
-    assert(engineCtx_.prefabManager != nullptr && "[SceneSerializer] requires a valid PrefabManager!");
-    assert(engineCtx_.materialManager != nullptr && "[SceneSerializer] requires a valid MaterialManager!");
+  bool saveScene(const std::filesystem::path& path, SceneContext sceneCtx, EngineContext engineCtx) {
+    assert(sceneCtx.registry != nullptr && "[ls::serialization::saveScene] requires a valid Registry!");
+    assert(engineCtx.textureManager != nullptr && "[ls::serialization::saveScene] requires a valid TextureManager!");
+    assert(engineCtx.prefabManager != nullptr && "[ls::serialization::saveScene] requires a valid PrefabManager!");
+    assert(engineCtx.materialManager != nullptr && "[ls::serialization::saveScene] requires a valid MaterialManager!");
 
     nlohmann::json sceneJson = nlohmann::json::object();
     nlohmann::json entitiesArray = nlohmann::json::array();
 
-    for (ecs::EntityId entity : sceneCtx_.registry->view<component::EntityName>()) {
-      if (!sceneCtx_.registry->isValidEntity(entity))
+    for (ecs::EntityId entity : sceneCtx.registry->view<component::EntityName>()) {
+      if (!sceneCtx.registry->isValidEntity(entity))
         continue;
 
       nlohmann::json entityJson = nlohmann::json::object();
       nlohmann::json componentsJson = nlohmann::json::object();
 
       for (auto [typeId, type] : entt::resolve()) {
-        auto* set{ sceneCtx_.registry->getISparseSetByTypeId(typeId) };
+        auto* set{ sceneCtx.registry->getISparseSetByTypeId(typeId) };
         if (!set)
           continue;
 
@@ -168,10 +178,10 @@ namespace ls::serialization {
         const char* componentName{ type.name() ? type.name() : "Unknown component" };
 
         componentsJson[componentName] =
-            serialization_system::serializeReflected(componentAny, serialization::SerializationContext{ engineCtx_ });
+            serialization_system::serializeReflected(componentAny, serialization::SerializationContext{ engineCtx });
       }
 
-      entityJson["name"] = sceneCtx_.registry->getComponent<component::EntityName>(entity).name;
+      entityJson["name"] = sceneCtx.registry->getComponent<component::EntityName>(entity).name;
       entityJson["components"] = componentsJson;
       entitiesArray.push_back(entityJson);
     }
@@ -185,9 +195,10 @@ namespace ls::serialization {
     std::ofstream file(path);
 
     if (!file.is_open()) {
-      if (engineCtx_.console) {
-        engineCtx_.console->log(
-            std::format("[SceneSerializer] Failed to open scene file: {}", path.string()), debug::LogLevel::Error
+      if (engineCtx.console) {
+        engineCtx.console->log(
+            std::format("[ls::serialization::saveScene] Failed to open scene file: {}", path.generic_string()),
+            debug::LogLevel::Error
         );
       }
       return false;

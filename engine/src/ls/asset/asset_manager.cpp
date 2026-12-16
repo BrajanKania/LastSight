@@ -1,5 +1,6 @@
 #include "ls/asset/asset_manager.hpp"
 
+#include <cstddef>
 #include <filesystem>
 #include <format>
 #include <fstream>
@@ -12,34 +13,92 @@
 #include "ls/core/random_system.hpp"
 #include "ls/debug/console.hpp"
 #include "ls/debug/log_level.hpp"
-#include "ls/serialization/asset_metadata_serializer.hpp"
+#include "ls/serialization/reflected_serializer.hpp"
 #include "ls/serialization/serialization_context.hpp"
 
 namespace ls::asset {
 
-  bool AssetManager::loadAsset(const std::filesystem::path& path) { return loadAssetImpl(path, false); }
+  DynamicAssetHandle AssetManager::loadAsset(const std::filesystem::path& path) {
+    const std::filesystem::path absPath{ asset_system::toAbsolutePath(path) };
 
-  bool AssetManager::loadAssetAsEngineAsset(const std::filesystem::path& path) { return loadAssetImpl(path, true); }
-
-  bool AssetManager::loadFromDirectory(const std::filesystem::path& path, bool recursive) {
-    return loadFromDirectoryImpl(path, recursive, false);
-  }
-
-  bool AssetManager::loadFromDirectoryAsEngineAsset(const std::filesystem::path& path, bool recursive) {
-    return loadFromDirectoryImpl(path, recursive, true);
-  }
-
-  bool AssetManager::hasMetadata(const std::filesystem::path& path, bool isEngineAsset) const {
-    return std::filesystem::exists(resolveMetadataPath(path, isEngineAsset));
-  }
-
-  AssetMetadata AssetManager::loadMetadata(const std::filesystem::path& path, bool isEngineAsset) {
-    AssetMetadata metadata{};
-    serialization::AssetMetadataSerializer serializer(serialization::SerializationContext{ ctx_ });
-    if (!serializer.loadAssetMetadata(resolveMetadataPath(path, isEngineAsset), metadata)) {
+    if (!std::filesystem::exists(absPath) || !std::filesystem::is_regular_file(absPath)) {
       if (ctx_.console) {
         ctx_.console->log(
-            std::format("[asset::AssetManager::loadMetadata] Failed to load AssetMetadata: {}", path.string()),
+            std::format("[asset::AssetManager::loadAssetImpl] Cannot find path: {}", absPath.string()),
+            debug::LogLevel::Error
+        );
+      }
+      return DynamicAssetHandle{};
+    }
+
+    const auto relPath{ asset_system::rootRelativePath(absPath) };
+
+    AssetMetadata metadata{};
+    bool needSave{ false };
+
+    if (hasMetadata(absPath)) {
+      metadata = loadMetadata(absPath);
+      metadata.path = relPath;
+    } else {
+      metadata = AssetMetadata{
+        .id = generateAssetId(),
+        .type = asset_system::assetType(absPath),
+        .path = relPath,
+        .isEngineAsset = asset_system::isEnginePath(absPath),
+      };
+
+      needSave = metadata.type != AssetType::Unknown;
+    }
+
+    if (metadata.type != AssetType::Unknown)
+      registry_.registerAsset(metadata);
+
+    if (needSave)
+      saveMetadata(metadata);
+
+    return DynamicAssetHandle(metadata.id, metadata.type);
+  }
+
+  bool AssetManager::loadFromDirectory(const std::filesystem::path& path, bool recursive) {
+    if (!std::filesystem::exists(path) || !std::filesystem::is_directory(path)) {
+      if (ctx_.console) {
+        ctx_.console->log(
+            std::format("[asset::AssetManager::loadFromDirectoryImpl] Cannot find path: {}", path.string()),
+            debug::LogLevel::Error
+        );
+      }
+      return false;
+    }
+
+    auto processEntry{ [this](const std::filesystem::directory_entry& entry) {
+      if (entry.is_regular_file()) {
+        loadAsset(asset_system::rootRelativePath(entry.path()));
+      }
+    } };
+
+    if (recursive) {
+      for (const auto& entry : std::filesystem::recursive_directory_iterator(path)) {
+        processEntry(entry);
+      }
+    } else {
+      for (const auto& entry : std::filesystem::directory_iterator(path)) {
+        processEntry(entry);
+      }
+    }
+
+    return true;
+  }
+
+  bool AssetManager::hasMetadata(const std::filesystem::path& path) const {
+    return std::filesystem::exists(asset_system::resolveMetadataPath(path));
+  }
+
+  AssetMetadata AssetManager::loadMetadata(const std::filesystem::path& path) {
+    AssetMetadata metadata{};
+    if (!serialization::loadReflected(asset_system::resolveMetadataPath(path), metadata, ctx_)) {
+      if (ctx_.console) {
+        ctx_.console->log(
+            std::format("[asset::AssetManager::loadMetadata] Failed to load AssetMetadata: {}", path.generic_string()),
             debug::LogLevel::Warning
         );
       }
@@ -49,11 +108,12 @@ namespace ls::asset {
   }
 
   void AssetManager::saveMetadata(const AssetMetadata& metadata) {
-    serialization::AssetMetadataSerializer serializer{ serialization::SerializationContext{ ctx_ } };
-    if (!serializer.saveAssetMetadata(resolveMetadataPath(metadata.path, metadata.isEngineAsset), metadata)) {
+    if (!serialization::saveReflected(asset_system::resolveMetadataPath(metadata.path), metadata, ctx_)) {
       if (ctx_.console) {
         ctx_.console->log(
-            std::format("[asset::AssetManager::saveMetadata] Failed to save AssetMetadata: {}", metadata.path.string()),
+            std::format(
+                "[asset::AssetManager::saveMetadata] Failed to save AssetMetadata: {}", metadata.path.generic_string()
+            ),
             debug::LogLevel::Error
         );
       }
@@ -76,7 +136,7 @@ namespace ls::asset {
     std::ofstream file(absPath);
     if (file.is_open()) {
       file.close();
-      loadAsset(path);
+      loadAsset(absPath);
       return true;
     }
 
@@ -92,16 +152,29 @@ namespace ls::asset {
     return true;
   }
 
-  bool AssetManager::createAsset(const std::filesystem::path& path, const std::string& name, asset::AssetType type) {
+  DynamicAssetHandle AssetManager::createAsset(
+      const std::filesystem::path& path, const std::string& name, asset::AssetType type
+  ) {
     if (path.empty() || name.empty() || type == asset::AssetType::Unknown)
-      return false;
+      return DynamicAssetHandle{};
 
     const std::filesystem::path absPath{ asset_system::toAbsolutePath(path) };
     const std::string extension{ asset_system::assetTypeExtension(type) };
-    const std::string filename{ name + extension };
-    std::filesystem::path fullPath{ absPath / filename };
+    std::filesystem::path fullPath{ absPath / (name + extension) };
 
-    return createFile(fullPath);
+    if (std::filesystem::exists(fullPath))
+      return DynamicAssetHandle{};
+
+    std::ofstream file(fullPath);
+    if (!file.is_open())
+      return DynamicAssetHandle{};
+
+    if (extension.ends_with(asset::kJsonExtension)) {
+      file << "{}\n";
+    }
+
+    file.close();
+    return loadAsset(fullPath);
   }
 
   bool AssetManager::removeAsset(DynamicAssetHandle handle) {
@@ -113,9 +186,7 @@ namespace ls::asset {
       return false;
 
     std::filesystem::remove(asset_system::toAbsolutePath(assetMetadata->path));
-    const std::filesystem::path metadataFilePath{
-      resolveMetadataPath(assetMetadata->path, assetMetadata->isEngineAsset)
-    };
+    const std::filesystem::path metadataFilePath{ asset_system::resolveMetadataPath(assetMetadata->path) };
     const std::filesystem::path absMetadataFilePath{ asset_system::toAbsolutePath(metadataFilePath) };
     if (!absMetadataFilePath.empty())
       std::filesystem::remove(absMetadataFilePath);
@@ -218,61 +289,61 @@ namespace ls::asset {
     return moveFilePath(absOldPath, absNewPath);
   }
 
-  bool AssetManager::convertAssetType(const std::filesystem::path& path, const AssetType newType) {
+  DynamicAssetHandle AssetManager::convertAssetType(const std::filesystem::path& path, const AssetType newType) {
     if (path.empty() || newType == AssetType::Unknown)
-      return false;
+      return DynamicAssetHandle{};
 
     const auto absOldPath{ asset_system::toAbsolutePath(path) };
     if (!std::filesystem::exists(absOldPath) || !std::filesystem::is_regular_file(absOldPath))
-      return false;
+      return DynamicAssetHandle{};
 
     const auto absNewPath{
       absOldPath.parent_path() /
       std::format("{}{}", asset_system::baseFilename(absOldPath), asset_system::assetTypeExtension(newType))
     };
 
-    if (absOldPath == absNewPath || std::filesystem::exists(absNewPath))
-      return false;
+    std::error_code ec{};
+    const bool isSameFile{ absOldPath == absNewPath || (std::filesystem::exists(absNewPath, ec) &&
+                                                        std::filesystem::equivalent(absOldPath, absNewPath, ec)) };
 
     const auto relOldPath{ asset_system::rootRelativePath(absOldPath) };
     const auto relNewPath{ asset_system::rootRelativePath(absNewPath) };
-    const auto oldHandle{ findAssetHandleByPath(relOldPath) };
+    const auto oldHandle{ findAssetHandleByPathAnyType(relOldPath) };
 
-    std::error_code ec{};
-    std::filesystem::rename(absOldPath, absNewPath, ec);
-    if (ec) {
-      if (ctx_.console) {
-        ctx_.console->log(
-            std::format("[AssetManager::convertAssetType] Error: {}", ec.message()), debug::LogLevel::Error
-        );
+    if (!isSameFile) {
+      std::filesystem::rename(absOldPath, absNewPath, ec);
+      if (ec) {
+        if (ctx_.console) {
+          ctx_.console->log(
+              std::format("[AssetManager::convertAssetType] Error: {}", ec.message()), debug::LogLevel::Error
+          );
+        }
+        return DynamicAssetHandle{};
       }
-      return false;
     }
 
     if (oldHandle.isValid()) {
       const AssetMetadata* oldMetadata{ registry_.getAssetMetadata(oldHandle) };
       if (!oldMetadata)
-        return false;
+        return DynamicAssetHandle{};
 
       AssetMetadata updatedMetadata{ *oldMetadata };
       updatedMetadata.type = newType;
       updatedMetadata.path = relNewPath;
 
-      const auto oldMetadataPath{ resolveMetadataPath(relOldPath, updatedMetadata.isEngineAsset) };
+      const auto oldMetadataPath{ asset_system::resolveMetadataPath(relOldPath) };
       std::filesystem::remove(asset_system::toAbsolutePath(oldMetadataPath), ec);
 
       registry_.unregisterAsset(oldHandle);
       registry_.registerAsset(updatedMetadata);
       saveMetadata(updatedMetadata);
-      return true;
+      return DynamicAssetHandle(updatedMetadata.id, updatedMetadata.type);
     }
 
-    const auto relToEngine{ asset_system::engineRelativePath(absNewPath) };
-    const bool isEngineAsset{ !relToEngine.empty() && *relToEngine.begin() != ".." };
-    return loadAssetImpl(relNewPath, isEngineAsset);
+    return loadAsset(relNewPath);
   }
 
-  DynamicAssetHandle AssetManager::findAssetHandleByPath(const std::filesystem::path& path) {
+  DynamicAssetHandle AssetManager::findAssetHandleByPath(const std::filesystem::path& path) const {
     AssetType type{ asset_system::assetType(path) };
     if (type != AssetType::Unknown) {
       for (const auto& metadata : registry_.getAssetMetadataOfType(type)) {
@@ -285,77 +356,17 @@ namespace ls::asset {
     return DynamicAssetHandle{};
   }
 
-  bool AssetManager::loadAssetImpl(const std::filesystem::path& path, bool isEngineAsset) {
-    const std::filesystem::path absPath{ asset_system::toAbsolutePath(path) };
-
-    if (!std::filesystem::exists(absPath) || !std::filesystem::is_regular_file(absPath)) {
-      if (ctx_.console) {
-        ctx_.console->log(
-            std::format("[asset::AssetManager::loadAssetImpl] Cannot find path: {}", absPath.string()),
-            debug::LogLevel::Error
-        );
-      }
-      return false;
-    }
-
-    const auto relPath{ asset_system::rootRelativePath(absPath) };
-
-    AssetMetadata metadata{};
-
-    bool needSave{ false };
-
-    if (hasMetadata(absPath, isEngineAsset)) {
-      metadata = loadMetadata(absPath, isEngineAsset);
-      metadata.path = relPath;
-    } else {
-      metadata = AssetMetadata{
-        .id = generateAssetId(),
-        .type = asset_system::assetType(absPath),
-        .path = relPath,
-        .isEngineAsset = isEngineAsset,
-      };
-
-      needSave = metadata.type != AssetType::Unknown;
-    }
-
-    if (metadata.type != AssetType::Unknown) {
-      registry_.registerAsset(metadata);
-    }
-
-    if (needSave)
-      saveMetadata(metadata);
-
-    return true;
-  }
-
-  bool AssetManager::loadFromDirectoryImpl(const std::filesystem::path& path, bool recursive, bool isEngineDir) {
-    if (!std::filesystem::exists(path) || !std::filesystem::is_directory(path)) {
-      if (ctx_.console) {
-        ctx_.console->log(
-            std::format("[asset::AssetManager::loadFromDirectoryImpl] Cannot find path: {}", path.string()),
-            debug::LogLevel::Error
-        );
-      }
-      return false;
-    }
-
-    auto processEntry{ [this](const std::filesystem::directory_entry& entry, bool isEngineAsset) {
-      if (entry.is_regular_file()) {
-        loadAssetImpl(asset_system::rootRelativePath(entry.path()), isEngineAsset);
-      }
-    } };
-
-    if (recursive) {
-      for (const auto& entry : std::filesystem::recursive_directory_iterator(path)) {
-        processEntry(entry, isEngineDir);
-      }
-    } else {
-      for (const auto& entry : std::filesystem::directory_iterator(path)) {
-        processEntry(entry, isEngineDir);
+  DynamicAssetHandle AssetManager::findAssetHandleByPathAnyType(const std::filesystem::path& path) const {
+    for (std::size_t i{ 1 }; i < kAssetTypeCount; i++) {
+      const auto type{ static_cast<AssetType>(i) };
+      for (const auto& metadata : registry_.getAssetMetadataOfType(type)) {
+        if (path == metadata.path) {
+          return DynamicAssetHandle(metadata.id, type);
+        }
       }
     }
 
-    return true;
+    return DynamicAssetHandle{};
   }
 
   bool AssetManager::moveFilePath(const std::filesystem::path& absOldPath, const std::filesystem::path& absNewPath) {
@@ -384,8 +395,8 @@ namespace ls::asset {
     auto handle{ findAssetHandleByPath(relOldPath) };
     auto* metadata{ registry_.getAssetMetadata(handle) };
     if (metadata != nullptr) {
-      const auto oldMetadataPath{ resolveMetadataPath(relOldPath, metadata->isEngineAsset) };
-      const auto newMetadataPath{ resolveMetadataPath(relNewPath, metadata->isEngineAsset) };
+      const auto oldMetadataPath{ asset_system::resolveMetadataPath(relOldPath) };
+      const auto newMetadataPath{ asset_system::resolveMetadataPath(relNewPath) };
 
       const auto absOldMetadataPath{ asset_system::toAbsolutePath(oldMetadataPath) };
       const auto absNewMetadataPath{ asset_system::toAbsolutePath(newMetadataPath) };
@@ -394,7 +405,7 @@ namespace ls::asset {
       if (absNewMetadataPath.has_parent_path())
         createDirectories(absNewMetadataPath.parent_path());
 
-      std::filesystem::rename(resolveMetadataPath(relOldPath, metadata->isEngineAsset), newMetadataPath, ec);
+      std::filesystem::rename(asset_system::resolveMetadataPath(relOldPath), newMetadataPath, ec);
       if (ec) {
         ctx_.console->log(
             std::format("[asset::AssetManager::moveMetadataPath] Error: {}", ec.message()), debug::LogLevel::Error
@@ -422,9 +433,5 @@ namespace ls::asset {
   }
 
   AssetId AssetManager::generateAssetId() const { return random_system::getRandom64(); }
-
-  std::filesystem::path AssetManager::resolveMetadataPath(const std::filesystem::path& path, bool isEngineAsset) const {
-    return isEngineAsset ? asset_system::resolveEngineMetadataPath(path) : asset_system::resolveGameMetadataPath(path);
-  }
 
 }  // namespace ls::asset

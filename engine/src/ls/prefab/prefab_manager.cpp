@@ -58,8 +58,7 @@ namespace ls::prefab {
 
     ecs::EntityId entity{ prefabRegistry_.createEntity() };
 
-    serialization::PrefabSerializer serializer{ serialization::SerializationContext{ ctx_ } };
-    if (!serializer.loadPrefab(path, prefabRegistry_, entity)) {
+    if (!serialization::loadPrefab(path, prefabRegistry_, entity, ctx_)) {
       prefabRegistry_.destroyEntity(entity);
       return false;
     }
@@ -125,8 +124,7 @@ namespace ls::prefab {
   }
 
   bool PrefabManager::save(const std::string& name, ecs::Registry& registry, ecs::EntityId entity) {
-    serialization::PrefabSerializer serializer{ serialization::SerializationContext{ ctx_ } };
-    if (serializer.savePrefab(asset_system::prefab(name), registry, entity)) {
+    if (serialization::savePrefab(asset_system::prefab(name), registry, entity, ctx_)) {
       if (load(asset_system::prefab(name))) {
         auto handle{ getHandle(name) };
         if (registry.hasComponent<component::PrefabInstance>(entity)) {

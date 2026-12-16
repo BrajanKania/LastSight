@@ -1,6 +1,7 @@
 #pragma once
 
 #include "ls/asset/asset_context.hpp"
+#include "ls/asset/asset_handle.hpp"
 #include "ls/asset/asset_manager.hpp"
 #include "ls/core/editor_layer.hpp"
 #include "ls/core/engine_context.hpp"
@@ -10,6 +11,8 @@
 #include "ls/debug/console.hpp"
 #include "ls/debug/status_bar.hpp"
 #include "ls/dispatch/event_queue.hpp"
+#include "ls/gfx/shader_context.hpp"
+#include "ls/gfx/shader_manager.hpp"
 #include "ls/gfx/texture_manager.hpp"
 #include "ls/input/input_manager.hpp"
 #include "ls/platform/external_tool_manager.hpp"
@@ -36,9 +39,13 @@ namespace ls {
   private:
     void handleRequest();
     void handleInput();
+
+    void loadAsset(asset::DynamicAssetHandle handle);
     void loadTextures();
+    void loadShaders();
     void loadPrefabs();
     void loadMaterials();
+
     void registerConsoleCommands();
 
     EngineContext getEngineContext() {
@@ -47,6 +54,7 @@ namespace ls {
         .sceneManager = &sceneManager_,
         .eventQueue = &eventQueue_,
         .textureManager = &textureManager_,
+        .shaderManager = &shaderManager_,
         .engineMode = &engineMode_,
         .console = &console_,
         .statusBar = &statusBar_,
@@ -70,6 +78,13 @@ namespace ls {
       };
     }
 
+    gfx::ShaderContext getShaderContext() {
+      return gfx::ShaderContext{
+        .assetManager = &assetManager_,
+        .console = &console_,
+      };
+    }
+
     Window window_;
     input::InputManager inputManager_{};
     dispatch::EventQueue eventQueue_{};
@@ -79,6 +94,7 @@ namespace ls {
     asset::AssetManager assetManager_;
     renderer::MaterialManager materialManager_{};
     renderer::RenderPipeline renderPipeline_{};
+    gfx::ShaderManager shaderManager_;
     prefab::PrefabManager prefabManager_;
     SceneManager sceneManager_;
     EditorLayer editorLayer_{};

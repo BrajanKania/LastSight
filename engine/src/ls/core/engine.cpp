@@ -8,8 +8,10 @@
 #include <string>
 
 #include "ls/actions/toggle_engine_mode.hpp"
+#include "ls/asset/asset_handle.hpp"
 #include "ls/asset/asset_manager.hpp"
 #include "ls/asset/asset_system.hpp"
+#include "ls/asset/asset_types.hpp"
 #include "ls/components/entity_name.hpp"
 #include "ls/components/prefab_instance.hpp"
 #include "ls/core/engine_mode.hpp"
@@ -27,6 +29,7 @@
 #include "ls/events/request_change_engine_mode.hpp"
 #include "ls/events/request_change_scene.hpp"
 #include "ls/events/request_change_ui_style.hpp"
+#include "ls/events/request_compile_shader.hpp"
 #include "ls/events/request_convert_asset_type.hpp"
 #include "ls/events/request_create_asset.hpp"
 #include "ls/events/request_create_directories.hpp"
@@ -41,6 +44,7 @@
 #include "ls/events/request_open_asset.hpp"
 #include "ls/events/request_overwrite_entity_prefab.hpp"
 #include "ls/events/request_quit_engine.hpp"
+#include "ls/events/request_reload_shaders.hpp"
 #include "ls/events/request_reload_textures.hpp"
 #include "ls/events/request_remove_asset.hpp"
 #include "ls/events/request_remove_component.hpp"
@@ -48,9 +52,11 @@
 #include "ls/events/request_save_entity_as_prefab.hpp"
 #include "ls/events/request_save_scene.hpp"
 #include "ls/events/request_sync_component_from_prefab.hpp"
+#include "ls/events/request_update_shader_asset.hpp"
 #include "ls/events/set_panel_visibility.hpp"
 #include "ls/events/toggle_panel.hpp"
 #include "ls/events/viewport_resized.hpp"
+#include "ls/gfx/shader_manager.hpp"
 #include "ls/input/input_context.hpp"
 #include "ls/input/types.hpp"
 #include "ls/prefab/prefab_manager.hpp"
@@ -66,6 +72,7 @@ namespace ls {
   Engine::Engine()
       : window_(1500, 900),
         assetManager_(getAssetContext()),
+        shaderManager_(getShaderContext()),
         prefabManager_(getPrefabContext()),
         sceneManager_(getEngineContext(), window_.getWidth(), window_.getHeight()) {
     reflection_system::registerGeneratedTypes();
@@ -77,10 +84,11 @@ namespace ls {
     sceneManager_.onResize(window_.getWidth(), window_.getHeight());
 
     assetManager_.loadFromDirectory(asset_system::gameAssetsDir(), true);
-    assetManager_.loadFromDirectoryAsEngineAsset(asset_system::engineAssetsDir(), true);
+    assetManager_.loadFromDirectory(asset_system::engineAssetsDir(), true);
     assetManager_.saveAllMetadata();
 
     loadTextures();
+    loadShaders();
     loadMaterials();
     loadPrefabs();
     registerConsoleCommands();
@@ -154,9 +162,13 @@ namespace ls {
     }
 
     for (const auto& event : eventQueue_.getEvents<event::RequestReloadTextures>()) {
-      textureManager_.clear();
       loadTextures();
       statusBar_.showMessage("Reloaded textures", debug::status_duration::kMedium, debug::LogLevel::Info);
+    }
+
+    for (const auto& event : eventQueue_.getEvents<event::RequestReloadShaders>()) {
+      loadShaders();
+      statusBar_.showMessage("Reloaded shaders", debug::status_duration::kMedium, debug::LogLevel::Info);
     }
 
     for (const auto& event : eventQueue_.getEvents<event::RequestOpenAsset>()) {
@@ -219,9 +231,8 @@ namespace ls {
     }
 
     for (const auto& event : eventQueue_.getEvents<event::RequestSaveScene>()) {
-      serialization::SceneSerializer serializer(sceneCtx, getEngineContext());
-      const auto& path{ asset_system::scene(sceneManager_.getActiveSceneName()) };
-      if (serializer.saveScene(path)) {
+      const std::filesystem::path& path{ asset_system::toAbsolutePath(sceneManager_.getActiveSceneName()) };
+      if (serialization::saveScene(path, sceneCtx, getEngineContext())) {
         statusBar_.showMessage(
             std::format("Saved scene: {}", path.string()), debug::status_duration::kLong, debug::LogLevel::Info
         );
@@ -402,7 +413,9 @@ namespace ls {
     }
 
     for (const auto& event : eventQueue_.getEvents<event::RequestCreateAsset>()) {
-      if (assetManager_.createAsset(event.path, event.name, event.type)) {
+      const auto handle{ assetManager_.createAsset(event.path, event.name, event.type) };
+      if (handle.isValid()) {
+        loadAsset(handle);
         statusBar_.showMessage(
             std::format("Created {} in location: {}", event.name, event.path.generic_string()),
             debug::status_duration::kMedium,
@@ -487,6 +500,23 @@ namespace ls {
         );
       }
     }
+
+    for (const auto& event : eventQueue_.getEvents<event::RequestCompileShader>()) {
+      if (shaderManager_.compile(event.handle)) {
+        statusBar_.showMessage(std::format("Compiled shader {}", event.handle.id), debug::status_duration::kMedium);
+      } else {
+        statusBar_.showMessage(
+            std::format("Failed to compile shader {}", event.handle.id),
+            debug::status_duration::kMedium,
+            debug::LogLevel::Error
+        );
+        console_.log(shaderManager_.getCompileInfo(event.handle), debug::LogLevel::Error);
+      }
+    }
+
+    for (const auto& event : eventQueue_.getEvents<event::RequestUpdateShaderAsset>()) {
+      shaderManager_.setShaderAssetData(event.handle, event.data);
+    }
   }
 
   void Engine::handleInput() {
@@ -531,9 +561,28 @@ namespace ls {
     }
   }
 
+  void Engine::loadAsset(asset::DynamicAssetHandle handle) {
+    switch (handle.getType()) {
+      case asset::AssetType::Texture2D:
+        textureManager_.load(handle.as<asset::AssetType::Texture2D>(), assetManager_);
+        break;
+      case asset::AssetType::Shader:
+        shaderManager_.load(handle.as<asset::AssetType::Shader>());
+        break;
+      default:
+        break;
+    }
+  }
+
   void Engine::loadTextures() {
     textureManager_.clear();
     textureManager_.loadAll(assetManager_);
+  }
+
+  void Engine::loadShaders() {
+    shaderManager_.clear();
+    shaderManager_.loadAll();
+    shaderManager_.compileAll();
   }
 
   void Engine::loadPrefabs() { prefabManager_.loadFromDir(asset_system::gameAssetsDir() / "prefabs"); }

@@ -10,6 +10,7 @@
 #include "ls/events/request_change_engine_mode.hpp"
 #include "ls/events/request_change_ui_style.hpp"
 #include "ls/events/request_quit_engine.hpp"
+#include "ls/events/request_reload_shaders.hpp"
 #include "ls/events/request_reload_textures.hpp"
 #include "ls/events/request_save_scene.hpp"
 #include "ls/events/set_panel_visibility.hpp"
@@ -26,6 +27,9 @@ namespace ls::ui {
         if (ImGui::BeginMenu("Reload")) {
           if (ImGui::MenuItem("Textures")) {
             ctx.engineCtx.eventQueue->publish(event::RequestReloadTextures{});
+          }
+          if (ImGui::MenuItem("Shaders")) {
+            ctx.engineCtx.eventQueue->publish(event::RequestReloadShaders{});
           }
           ImGui::EndMenu();
         }

@@ -2,6 +2,7 @@
 
 #include "ls/asset/asset_context.hpp"
 #include "ls/core/engine_context.hpp"
+#include "ls/gfx/shader_context.hpp"
 #include "ls/prefab/prefab_context.hpp"
 
 namespace ls {
@@ -38,6 +39,9 @@ namespace ls::serialization {
           prefabManager{ ctx.prefabManager } {}
 
     SerializationContext(asset::AssetContext ctx)
+        : console{ ctx.console } {}
+
+    SerializationContext(gfx::ShaderContext ctx)
         : console{ ctx.console } {}
   };
 
